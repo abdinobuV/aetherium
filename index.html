@@ -37,8 +37,44 @@
     inset: 0;
     width: 100vw;
     height: 100vh;
+    height: 100dvh;
     display: block;
     cursor: crosshair;
+  }
+
+  /* Charge ring following the pointer (fine pointers only) */
+  .cursor-ring {
+    position: fixed;
+    left: 0;
+    top: 0;
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    border: 1.5px solid var(--accent);
+    box-shadow: 0 0 14px rgba(0, 0, 0, 0.35), inset 0 0 12px rgba(76, 242, 224, 0.12);
+    pointer-events: none;
+    z-index: 30;
+    opacity: 0;
+    transition: opacity 0.25s ease;
+    will-change: transform, opacity;
+  }
+  .cursor-ring::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 3px;
+    height: 3px;
+    border-radius: 50%;
+    background: var(--accent);
+    transform: translate(-50%, -50%);
+  }
+  .cursor-ring.visible { opacity: 0.9; }
+  @media (pointer: fine) {
+    canvas#glCanvas { cursor: none; }
+  }
+  @media (pointer: coarse) {
+    .cursor-ring { display: none; }
   }
 
   /* Subtle top-left signature */
@@ -219,9 +255,10 @@
   }
 
   .swatch.active {
-    border-color: #ffffff;
+    border-color: var(--accent);
     transform: scale(1.14);
     box-shadow: 0 0 12px rgba(255, 255, 255, 0.45);
+    box-shadow: 0 0 14px color-mix(in srgb, var(--accent) 55%, transparent);
   }
 
   .dock-btn {
@@ -300,7 +337,20 @@
   }
 
   @media (max-width: 720px) {
-    .hint-pill { display: none; }
+    .hint-pill {
+      display: flex;
+      top: auto;
+      bottom: 84px;
+      right: auto;
+      left: 50%;
+      transform: translateX(-50%);
+      font-size: 10.5px;
+      padding: 6px 11px;
+      white-space: nowrap;
+    }
+    .hint-pill span:nth-child(n+5) { display: none; }
+    body.cinema .hint-pill { transform: translateX(-50%) translateY(10px); }
+    .toast { bottom: 124px; }
     .dock {
       max-width: calc(100vw - 20px);
       overflow-x: auto;
@@ -309,7 +359,11 @@
     }
     .dock::-webkit-scrollbar { display: none; }
     .dock-btn span { display: none; }
-    .dock-btn { padding: 8px; }
+    .dock { gap: 4px; }
+    .swatches { gap: 5px; padding: 0 2px; }
+    .swatch { width: 18px; height: 18px; }
+    .dock-divider { margin: 0 2px; }
+    .dock-btn { padding: 6px; }
   }
 </style>
 </head>
@@ -336,6 +390,7 @@
 
 <div class="type-whisper" id="typeWhisper"></div>
 <div class="toast" id="toast"></div>
+<div class="cursor-ring" id="cursorRing" aria-hidden="true"></div>
 
 <nav class="dock" aria-label="Aetherium Controls">
   <div class="swatches" id="swatches" role="radiogroup" aria-label="Color Palettes"></div>
@@ -400,7 +455,8 @@
         [0.42, 0.88, 1.00]
       ],
       ringColor: [0.42, 0.95, 1.0],
-      scale: [220.0, 246.94, 293.66, 329.63, 392.0, 440.0, 493.88, 587.33, 659.25, 783.99] // A minor / C pentatonic airy
+      scale: [220.0, 246.94, 293.66, 329.63, 392.0, 440.0, 493.88, 587.33, 659.25, 783.99], // A minor / C pentatonic airy
+      specStrength: 0.36, vignette: 0.72, dissipation: 0.58, starDensity: 1.0, bloomStrength: 0.55
     },
     {
       id: 'solaris',
@@ -416,7 +472,8 @@
         [0.85, 0.32, 0.48]
       ],
       ringColor: [1.0, 0.78, 0.35],
-      scale: [196.0, 220.0, 246.94, 293.66, 329.63, 392.0, 440.0, 493.88, 587.33, 659.25] // G Lydian warm
+      scale: [196.0, 220.0, 246.94, 293.66, 329.63, 392.0, 440.0, 493.88, 587.33, 659.25], // G Lydian warm
+      specStrength: 0.50, vignette: 0.85, dissipation: 0.50, starDensity: 0.7, bloomStrength: 0.72
     },
     {
       id: 'sakura',
@@ -432,7 +489,8 @@
         [0.92, 0.22, 0.38]
       ],
       ringColor: [1.0, 0.68, 0.82],
-      scale: [261.63, 277.18, 349.23, 392.0, 415.30, 523.25, 554.37, 698.46, 783.99, 830.61] // Japanese In-Sen scale!
+      scale: [261.63, 277.18, 349.23, 392.0, 415.30, 523.25, 554.37, 698.46, 783.99, 830.61], // Japanese In-Sen scale!
+      specStrength: 0.22, vignette: 0.55, dissipation: 0.68, starDensity: 0.85, bloomStrength: 0.40
     },
     {
       id: 'aurora',
@@ -448,7 +506,42 @@
         [0.24, 0.54, 0.98]
       ],
       ringColor: [0.46, 1.0, 0.74],
-      scale: [246.94, 277.18, 329.63, 369.99, 440.0, 493.88, 554.37, 659.25, 739.99, 880.0] // Ethereal B/E pentatonic
+      scale: [246.94, 277.18, 329.63, 369.99, 440.0, 493.88, 554.37, 659.25, 739.99, 880.0], // Ethereal B/E pentatonic
+      specStrength: 0.30, vignette: 0.65, dissipation: 0.55, starDensity: 1.25, bloomStrength: 0.62
+    },
+    {
+      id: 'ultraviolet',
+      name: 'Ultraviolet Nebula',
+      accent: '#b26bff',
+      swatch: 'linear-gradient(135deg, #1b0636 0%, #9333ea 55%, #67e8f9 100%)',
+      bg: [0.020, 0.008, 0.040],
+      colors: [
+        [0.62, 0.30, 1.00],
+        [0.92, 0.34, 0.86],
+        [0.40, 0.22, 0.98],
+        [0.72, 0.55, 1.00],
+        [0.36, 0.80, 0.98]
+      ],
+      ringColor: [0.74, 0.44, 1.0],
+      scale: [293.66, 329.63, 349.23, 392.0, 440.0, 523.25, 587.33, 659.25, 739.99, 880.0], // D Dorian shimmer
+      specStrength: 0.42, vignette: 0.80, dissipation: 0.52, starDensity: 1.4, bloomStrength: 0.78
+    },
+    {
+      id: 'verdant',
+      name: 'Verdant Deep',
+      accent: '#7ee787',
+      swatch: 'linear-gradient(135deg, #05240f 0%, #2fbf71 55%, #f5d76b 100%)',
+      bg: [0.008, 0.026, 0.014],
+      colors: [
+        [0.24, 0.92, 0.48],
+        [0.58, 0.96, 0.42],
+        [0.10, 0.72, 0.62],
+        [0.96, 0.82, 0.36],
+        [0.36, 0.88, 0.78]
+      ],
+      ringColor: [0.55, 1.0, 0.62],
+      scale: [261.63, 293.66, 329.63, 392.0, 440.0, 523.25, 587.33, 659.25, 783.99, 880.0], // C major pentatonic
+      specStrength: 0.28, vignette: 0.70, dissipation: 0.62, starDensity: 0.9, bloomStrength: 0.46
     }
   ];
 
@@ -458,7 +551,7 @@
 
   function samplePaletteColor(intensity = 1.0, offset = 0) {
     const cols = currentPalette.colors;
-    const t = (colorCyclePhase + offset) % cols.length;
+    const t = ((colorCyclePhase + offset) % cols.length + cols.length) % cols.length;
     const idxA = Math.floor(t) % cols.length;
     const idxB = (idxA + 1) % cols.length;
     const frac = t - Math.floor(t);
@@ -707,7 +800,7 @@
     depth: false,
     stencil: false,
     antialias: false,
-    preserveDrawingBuffer: true,
+    preserveDrawingBuffer: false,
     powerPreference: 'high-performance'
   });
 
@@ -1065,6 +1158,11 @@
   uniform float uTime;
   uniform vec3 uBgColor;
   uniform vec3 uRingColor;
+  uniform sampler2D uBloom;
+  uniform float uBloomStrength;
+  uniform float uSpecStrength;
+  uniform float uVignette;
+  uniform float uStarDensity;
 
   // Black hole lensing
   uniform vec2 uHolePos;
@@ -1092,6 +1190,30 @@
     return fract((p3.x + p3.y) * p3.z);
   }
 
+  float vnoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = hash12(i);
+    float b = hash12(i + vec2(1.0, 0.0));
+    float c = hash12(i + vec2(0.0, 1.0));
+    float d = hash12(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+  }
+
+  vec3 starLayer(vec2 p, float density, float time, float seed) {
+    vec2 id = floor(p);
+    vec2 f = fract(p);
+    float h = hash12(id + seed);
+    vec2 off = vec2(hash12(id + seed + 7.13), hash12(id + seed + 3.71)) - 0.5;
+    float d = length(f - 0.5 - off * 0.55);
+    float star = 1.0 - smoothstep(0.0, 0.09, d);
+    float present = step(1.0 - density * 0.28, h);
+    float tw = 0.6 + 0.4 * sin(time * (1.0 + h * 2.5) + h * 43.7);
+    vec3 tint = mix(vec3(0.75, 0.85, 1.0), vec3(1.0, 0.9, 0.75), step(0.8, h));
+    return tint * star * present * tw * (0.25 + 0.75 * h) * 0.55;
+  }
+
   void main() {
     vec2 uv = vUv;
     float horizonMask = 1.0;
@@ -1117,12 +1239,21 @@
       float ringDist = abs(r - eventR * 1.16);
       float ring = exp(-ringDist * (58.0 - 18.0 * uHoleStrength)) * uHoleStrength;
       float angle = atan(d.y, d.x);
-      float doppler = 0.78 + 0.32 * sin(angle * 2.0 - uTime * 7.0);
+      // Relativistic beaming: the side sweeping toward the viewer shines brighter
+      float beam = 0.55 + 0.95 * pow(0.5 + 0.5 * sin(angle + 1.2), 2.0);
+      float doppler = (0.78 + 0.32 * sin(angle * 2.0 - uTime * 7.0)) * beam;
       photonGlow = (uRingColor * 1.35 + vec3(0.65, 0.55, 0.35)) * ring * doppler;
+      // Tilted accretion disk (ellipse squashed vertically)
+      float diskR = length(vec2(d.x, d.y * 1.9));
+      float diskBand = exp(-abs(diskR - eventR * 1.85) * (34.0 - 10.0 * uHoleStrength));
+      float diskSpin = 0.7 + 0.3 * sin(angle * 3.0 - uTime * 5.0);
+      photonGlow += uRingColor * diskBand * uHoleStrength * beam * diskSpin * 0.55;
     }
 
     // 2. Supernova Shockwave Distortion
     vec3 waveGlow = vec3(0.0);
+    vec2 waveDir = vec2(0.0);
+    float waveBandCA = 0.0;
     if (uWaveStrength > 0.001) {
       vec2 dw = uv - uWavePos;
       dw.x *= uAspect;
@@ -1133,10 +1264,20 @@
       wOffset.x /= uAspect;
       uv -= wOffset;
       waveGlow = (uRingColor * 0.7 + vec3(0.4)) * band * 0.65;
+      // Trailing echo ring behind the main shockwave
+      float echoDiff = rw - max(uWaveRadius - 0.16, 0.0);
+      float echo = exp(-(echoDiff * echoDiff) / 0.0012) * uWaveStrength * 0.4;
+      waveGlow += (uRingColor * 0.6 + vec3(0.35)) * echo;
+      waveDir = normalize(dw + vec2(0.00001));
+      waveBandCA = band;
     }
 
     // 3. Sample Dye + Glossy Liquid Specular Lighting
     vec3 c  = texture(uDye, uv).rgb;
+    if (waveBandCA > 0.001) {
+      vec2 ca = vec2(waveDir.x / uAspect, waveDir.y) * waveBandCA * 0.010;
+      c = vec3(texture(uDye, uv + ca).r, c.g, texture(uDye, uv - ca).b);
+    }
     vec3 cL = texture(uDye, uv - vec2(uTexelSize.x, 0.0)).rgb;
     vec3 cR = texture(uDye, uv + vec2(uTexelSize.x, 0.0)).rgb;
     vec3 cT = texture(uDye, uv + vec2(0.0, uTexelSize.y)).rgb;
@@ -1154,16 +1295,23 @@
     float spec = pow(max(dot(normal, halfVec), 0.0), 26.0);
 
     float density = clamp(length(c), 0.0, 1.6);
-    vec3 liquid = c * (0.86 + 0.24 * diffLight) + vec3(1.0, 0.98, 0.94) * spec * 0.36 * smoothstep(0.08, 0.6, density);
+    vec3 liquid = c * (0.86 + 0.24 * diffLight) + vec3(1.0, 0.98, 0.94) * spec * uSpecStrength * smoothstep(0.08, 0.6, density);
 
-    // Subtle soft bloom approximation from neighbors
-    vec3 bloom = (cL + cR + cT + cB) * 0.25;
-    liquid += max(bloom - 0.55, 0.0) * 0.38;
+    // Proper bloom: separable blur passes over the bright pass (see renderFrame)
+    vec3 bloom = texture(uBloom, vUv).rgb;
+    liquid += bloom * uBloomStrength;
 
     // Deep cosmic background with soft radial gradient
     vec2 center = vUv - 0.5;
-    float vig = 1.0 - dot(center, center) * 0.72;
+    float vig = 1.0 - dot(center, center) * uVignette;
     vec3 bg = uBgColor * (0.75 + 0.45 * vig);
+
+    // Procedural nebula + starfield behind the fluid
+    vec2 starUv = vec2(vUv.x * uAspect, vUv.y);
+    float neb = vnoise(starUv * 2.6 + 4.7) * 0.65 + vnoise(starUv * 6.5 - 2.3) * 0.35;
+    bg += uRingColor * smoothstep(0.58, 0.95, neb) * 0.055 * vig;
+    bg += starLayer(starUv * 26.0, uStarDensity, uTime, 1.7) * (0.35 + 0.65 * vig);
+    bg += starLayer(starUv * 61.0, uStarDensity, uTime, 9.2) * (0.25 + 0.55 * vig);
 
     vec3 col = (bg + liquid) * horizonMask + photonGlow + waveGlow;
 
@@ -1209,6 +1357,30 @@
     fragColor = vec4(col * glow * vAlpha, 1.0);
   }`;
 
+  const BLUR_FRAG = `#version 300 es
+  precision highp float;
+  in vec2 vUv;
+  uniform sampler2D uTex;
+  uniform vec2 uTexelSize;
+  uniform vec2 uDirection;
+  uniform float uThreshold; // < 0 disables the bright pass
+  out vec4 fragColor;
+  vec3 sampleBright(vec2 uv) {
+    vec3 c = texture(uTex, uv).rgb;
+    if (uThreshold >= 0.0) {
+      float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+      c *= smoothstep(uThreshold, uThreshold + 0.45, l);
+    }
+    return c;
+  }
+  void main() {
+    vec2 stepUv = uDirection * uTexelSize;
+    vec3 sum = sampleBright(vUv) * 0.227027;
+    sum += (sampleBright(vUv + stepUv * 1.3846154) + sampleBright(vUv - stepUv * 1.3846154)) * 0.31621607;
+    sum += (sampleBright(vUv + stepUv * 3.2307692) + sampleBright(vUv - stepUv * 3.2307692)) * 0.070270;
+    fragColor = vec4(sum, 1.0);
+  }`;
+
   // Compile all programs
   const progSplat      = createProgram(BASE_VERT, SPLAT_FRAG);
   const progVortex     = createProgram(BASE_VERT, VORTEX_FRAG);
@@ -1222,11 +1394,23 @@
   const progAdvect     = createProgram(BASE_VERT, ADVECT_FRAG);
   const progDisplay    = createProgram(BASE_VERT, DISPLAY_FRAG);
   const progParticles  = createProgram(PARTICLE_VERT, PARTICLE_FRAG);
+  const progBlur       = createProgram(BASE_VERT, BLUR_FRAG);
 
   // =========================================================================
-  // 5. SIMULATION BUFFERS & RESIZING
+  // 5. SIMULATION BUFFERS, ADAPTIVE QUALITY & RESIZING
   // =========================================================================
+  const QUALITY_TIERS = [
+    { name: 'High',   dprCap: 2.0, dyeBase: 960, pressureIter: 18, particleCount: 2400, bloomPasses: 2 },
+    { name: 'Medium', dprCap: 1.5, dyeBase: 720, pressureIter: 14, particleCount: 1600, bloomPasses: 1 },
+    { name: 'Low',    dprCap: 1.0, dyeBase: 512, pressureIter: 10, particleCount: 800,  bloomPasses: 0 }
+  ];
+  const isCoarseSmall = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches && window.innerWidth < 820);
+  let qualityTierIndex = isCoarseSmall ? 1 : 0;
+  let activeParticleCount = QUALITY_TIERS[qualityTierIndex].particleCount;
+  const quality = () => QUALITY_TIERS[qualityTierIndex];
+
   let velocity, dye, divergence, curlFBO, pressure;
+  let bloomA = null, bloomB = null;
   let simW = 256, simH = 256, dyeW = 1024, dyeH = 1024;
 
   function getResolution(baseRes) {
@@ -1239,27 +1423,48 @@
       : { width: min, height: max };
   }
 
+  function initDyeFBOs() {
+    if (dye) dye.destroy();
+    if (bloomA) bloomA.destroy();
+    if (bloomB) bloomB.destroy();
+    const dyeRes = getResolution(quality().dyeBase);
+    dyeW = dyeRes.width; dyeH = dyeRes.height;
+    dye = createDoubleFBO(dyeW, dyeH, texRGBA);
+    const bw = Math.max(2, Math.floor(dyeW / 4));
+    const bh = Math.max(2, Math.floor(dyeH / 4));
+    bloomA = createFBO(bw, bh, texRGBA);
+    bloomB = createFBO(bw, bh, texRGBA);
+  }
+
   function initFBOs() {
     if (velocity) velocity.destroy();
-    if (dye) dye.destroy();
     if (divergence) divergence.destroy();
     if (curlFBO) curlFBO.destroy();
     if (pressure) pressure.destroy();
 
     const simRes = getResolution(220);
-    const dyeRes = getResolution(960);
     simW = simRes.width; simH = simRes.height;
-    dyeW = dyeRes.width; dyeH = dyeRes.height;
 
     velocity   = createDoubleFBO(simW, simH, texRG);
-    dye        = createDoubleFBO(dyeW, dyeH, texRGBA);
     divergence = createFBO(simW, simH, texR);
     curlFBO    = createFBO(simW, simH, texR);
     pressure   = createDoubleFBO(simW, simH, texR);
+    initDyeFBOs();
+  }
+
+  function applyQualityTier(idx, announce) {
+    idx = Math.max(0, Math.min(QUALITY_TIERS.length - 1, idx));
+    if (idx === qualityTierIndex) { activeParticleCount = quality().particleCount; return; }
+    const prevDyeBase = quality().dyeBase;
+    qualityTierIndex = idx;
+    activeParticleCount = quality().particleCount;
+    if (quality().dyeBase !== prevDyeBase) initDyeFBOs();
+    resize(); // apply the new DPR cap (no-op when the size is unchanged)
+    if (announce) showToast('Quality · ' + quality().name);
   }
 
   function resize() {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, quality().dprCap);
     const w = Math.floor(window.innerWidth * dpr);
     const h = Math.floor(window.innerHeight * dpr);
     if (canvas.width !== w || canvas.height !== h) {
@@ -1269,7 +1474,45 @@
     }
   }
   resize();
-  window.addEventListener('resize', resize);
+  let resizeTimer = null;
+  window.addEventListener('resize', () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(resize, 150);
+  });
+
+  // Graceful WebGL context loss: pause the loop and explain; a restore needs a
+  // full resource rebuild, so reload the page to recover cleanly.
+  let contextLost = false;
+  canvas.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault();
+    contextLost = true;
+    const fb = document.getElementById('fallback');
+    const msg = fb.querySelector('p');
+    if (msg) msg.textContent = 'The graphics context was lost (often on low-memory devices). Please reload the page to continue.';
+    fb.style.display = 'flex';
+  });
+  canvas.addEventListener('webglcontextrestored', () => { location.reload(); });
+
+  // FPS governor: step quality down under load, back up only when clearly smooth.
+  let fpsWindowFrames = 0, fpsWindowMs = 0, lastTierChange = 0;
+  const governorReadyAt = performance.now() + 2500;
+  function governQuality(rawDtMs, now) {
+    if (now < governorReadyAt) return;
+    fpsWindowFrames++;
+    fpsWindowMs += rawDtMs;
+    if (fpsWindowMs < 1000) return;
+    const fps = fpsWindowFrames * 1000 / fpsWindowMs;
+    fpsWindowFrames = 0;
+    fpsWindowMs = 0;
+    if (now - lastTierChange < 3000) return;
+    if (fps < 50 && qualityTierIndex < QUALITY_TIERS.length - 1) {
+      lastTierChange = now;
+      applyQualityTier(qualityTierIndex + 1, true);
+    } else if (fps > 57 && qualityTierIndex > 0) {
+      lastTierChange = now;
+      applyQualityTier(qualityTierIndex - 1, true);
+    }
+  }
 
   // =========================================================================
   // 6. FLUID OPERATIONS (Splat, Vortex, Supernova, Text-to-Fluid Stamp)
@@ -1431,7 +1674,7 @@
 
   function scatterParticles(cx, cy, strength) {
     const aspect = canvas.width / canvas.height;
-    for (let i = 0; i < PARTICLE_COUNT; i++) {
+    for (let i = 0; i < activeParticleCount; i++) {
       let dx = pPos[i * 2] - cx;
       let dy = pPos[i * 2 + 1] - cy;
       const dist = Math.hypot(dx * aspect, dy) + 0.025;
@@ -1447,7 +1690,7 @@
     const aspect = canvas.width / canvas.height;
     const damp = Math.pow(0.965, dt * 60);
 
-    for (let i = 0; i < PARTICLE_COUNT; i++) {
+    for (let i = 0; i < activeParticleCount; i++) {
       const i2 = i * 2;
       let x = pPos[i2];
       let y = pPos[i2 + 1];
@@ -1508,8 +1751,24 @@
     moved: false,
     holdTime: 0,
     holeStrength: 0,
-    lastClickTime: 0
+    lastClickTime: 0,
+    clientX: window.innerWidth / 2,
+    clientY: window.innerHeight / 2,
+    pointerType: 'mouse',
+    cursorVisible: false
   };
+
+  const cursorRingEl = document.getElementById('cursorRing');
+  function updateCursorRing() {
+    if (!cursorRingEl) return;
+    const fine = !(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+    const show = fine && pointer.cursorVisible && pointer.pointerType !== 'touch';
+    cursorRingEl.classList.toggle('visible', show);
+    if (!show) return;
+    const s = 1 + pointer.holeStrength * 1.6;
+    cursorRingEl.style.transform =
+      'translate3d(' + pointer.clientX + 'px, ' + pointer.clientY + 'px, 0) translate(-50%, -50%) scale(' + s + ')';
+  }
 
   function normCoords(clientX, clientY) {
     return {
@@ -1527,6 +1786,10 @@
     pointer.rightDown = (e.button === 2 || e.shiftKey);
     pointer.active = true;
     pointer.holdTime = 0;
+    pointer.clientX = e.clientX;
+    pointer.clientY = e.clientY;
+    pointer.pointerType = e.pointerType || 'mouse';
+    pointer.cursorVisible = true;
 
     // Double-click triggers instant Fireworks Nova
     const now = performance.now();
@@ -1540,6 +1803,10 @@
   });
 
   canvas.addEventListener('pointermove', (e) => {
+    pointer.clientX = e.clientX;
+    pointer.clientY = e.clientY;
+    pointer.pointerType = e.pointerType || pointer.pointerType;
+    pointer.cursorVisible = true;
     const { x, y } = normCoords(e.clientX, e.clientY);
     pointer.dx = x - pointer.x;
     pointer.dy = y - pointer.y;
@@ -1555,7 +1822,21 @@
       const mult = pointer.down ? 1400 : 880;
       const intensity = pointer.down ? 0.72 : 0.42;
       const col = samplePaletteColor(intensity + Math.min(speed * 10, 0.6));
-      splat(x, y, pointer.dx * mult, pointer.dy * mult, col, pointer.down ? 0.0026 : 0.0018);
+      const radius = pointer.down ? 0.0026 : 0.0018;
+      // Interpolate along fast flicks so the stroke stays continuous
+      const steps = Math.min(8, Math.max(1, Math.ceil(speed / 0.004)));
+      const stepCol = [col[0] / steps, col[1] / steps, col[2] / steps];
+      for (let s = 1; s <= steps; s++) {
+        const t = s / steps;
+        splat(
+          pointer.prevX + pointer.dx * t,
+          pointer.prevY + pointer.dy * t,
+          (pointer.dx * mult) / steps,
+          (pointer.dy * mult) / steps,
+          stepCol,
+          radius
+        );
+      }
 
       if (speed > 0.012) {
         audio.playChime(y, Math.min(1, speed * 24), 0.11);
@@ -1577,6 +1858,7 @@
   canvas.addEventListener('pointerup', releasePointer);
   canvas.addEventListener('pointercancel', releasePointer);
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  canvas.addEventListener('pointerleave', () => { pointer.cursorVisible = false; });
 
   // Keyboard Typing-to-Fluid & Shortcuts
   const whisperEl = document.getElementById('typeWhisper');
@@ -1733,6 +2015,8 @@
   document.getElementById('btnCapture').addEventListener('click', () => {
     const link = document.createElement('a');
     link.download = `aetherium-${currentPalette.id}-${Date.now()}.png`;
+    // preserveDrawingBuffer is off: redraw synchronously, then capture in the same task
+    renderFrame(lastRenderTime);
     link.href = canvas.toDataURL('image/png');
     link.click();
     showToast('Artwork Saved as PNG');
@@ -1809,7 +2093,7 @@
     gl.useProgram(progPressure.program);
     gl.uniform2f(progPressure.u.uTexelSize, velocity.texelSizeX, velocity.texelSizeY);
     gl.uniform1i(progPressure.u.uDivergence, divergence.attach(1));
-    for (let i = 0; i < 18; i++) {
+    for (let i = 0; i < quality().pressureIter; i++) {
       gl.uniform1i(progPressure.u.uPressure, pressure.read.attach(0));
       blit(pressure.write);
       pressure.swap();
@@ -1837,19 +2121,52 @@
     gl.uniform2f(progAdvect.u.uTexelSize, velocity.texelSizeX, velocity.texelSizeY);
     gl.uniform1i(progAdvect.u.uVelocity, velocity.read.attach(0));
     gl.uniform1i(progAdvect.u.uSource, dye.read.attach(1));
-    gl.uniform1f(progAdvect.u.uDissipation, 0.58);
+    gl.uniform1f(progAdvect.u.uDissipation, currentPalette.dissipation ?? 0.58);
     blit(dye.write);
     dye.swap();
   }
 
   function renderFrame(time) {
     const aspect = canvas.width / canvas.height;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, quality().dprCap);
+
+    // 0. Bloom: bright-pass downsample + separable blur at quarter res (tier-gated)
+    if (quality().bloomPasses > 0 && bloomA && bloomB) {
+      gl.disable(gl.BLEND);
+      gl.useProgram(progBlur.program);
+      gl.uniform1i(progBlur.u.uTex, dye.read.attach(0));
+      gl.uniform2f(progBlur.u.uTexelSize, dye.texelSizeX * 4.0, dye.texelSizeY * 4.0);
+      gl.uniform2f(progBlur.u.uDirection, 1.0, 0.0);
+      gl.uniform1f(progBlur.u.uThreshold, 0.55);
+      blit(bloomA);
+
+      gl.uniform1i(progBlur.u.uTex, bloomA.attach(0));
+      gl.uniform2f(progBlur.u.uTexelSize, bloomA.texelSizeX, bloomA.texelSizeY);
+      gl.uniform2f(progBlur.u.uDirection, 0.0, 1.0);
+      gl.uniform1f(progBlur.u.uThreshold, -1.0);
+      blit(bloomB);
+
+      if (quality().bloomPasses > 1) {
+        gl.uniform1i(progBlur.u.uTex, bloomB.attach(0));
+        gl.uniform2f(progBlur.u.uTexelSize, bloomB.texelSizeX, bloomB.texelSizeY);
+        gl.uniform2f(progBlur.u.uDirection, 1.0, 0.0);
+        blit(bloomA);
+        gl.uniform1i(progBlur.u.uTex, bloomA.attach(0));
+        gl.uniform2f(progBlur.u.uDirection, 0.0, 1.0);
+        blit(bloomB);
+      }
+    }
 
     // 1. Display Fluid + Lensing + Specular
     gl.disable(gl.BLEND);
     gl.useProgram(progDisplay.program);
     gl.uniform1i(progDisplay.u.uDye, dye.read.attach(0));
+    gl.uniform1i(progDisplay.u.uBloom, bloomB.attach(2));
+    const bloomScale = quality().bloomPasses === 0 ? 0 : (quality().bloomPasses === 1 ? 0.75 : 1.0);
+    gl.uniform1f(progDisplay.u.uBloomStrength, (currentPalette.bloomStrength ?? 0.55) * bloomScale);
+    gl.uniform1f(progDisplay.u.uSpecStrength, currentPalette.specStrength ?? 0.36);
+    gl.uniform1f(progDisplay.u.uVignette, currentPalette.vignette ?? 0.72);
+    gl.uniform1f(progDisplay.u.uStarDensity, currentPalette.starDensity ?? 1.0);
     gl.uniform2f(progDisplay.u.uTexelSize, dye.texelSizeX, dye.texelSizeY);
     gl.uniform1f(progDisplay.u.uAspect, aspect);
     gl.uniform1f(progDisplay.u.uTime, time);
@@ -1877,7 +2194,7 @@
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, pMeta);
 
     gl.bindVertexArray(pVAO);
-    gl.drawArrays(gl.POINTS, 0, PARTICLE_COUNT);
+    gl.drawArrays(gl.POINTS, 0, activeParticleCount);
     gl.bindVertexArray(null);
     gl.disable(gl.BLEND);
   }
@@ -1891,10 +2208,14 @@
   }, 160);
 
   let lastTime = performance.now();
+  let lastRenderTime = 0;
   function loop(now) {
     requestAnimationFrame(loop);
-    const dt = Math.min((now - lastTime) / 1000, 0.0166);
+    if (contextLost) { lastTime = now; return; }
+    const rawDtMs = now - lastTime;
+    const dt = Math.min(rawDtMs / 1000, 0.0166);
     lastTime = now;
+    governQuality(rawDtMs, now);
     const time = now * 0.001;
 
     colorCyclePhase = (colorCyclePhase + dt * 0.22) % currentPalette.colors.length;
@@ -1948,6 +2269,8 @@
     pointer.dx *= 0.85;
     pointer.dy *= 0.85;
 
+    lastRenderTime = time;
+    updateCursorRing();
     renderFrame(time);
   }
 
