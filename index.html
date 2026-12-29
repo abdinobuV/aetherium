@@ -413,6 +413,11 @@
     <span>Nova</span>
   </button>
 
+  <button class="dock-btn" id="btnQuality" title="Graphics Quality: High (click to change)" aria-label="Graphics Quality: High (click to change)">
+    <svg viewBox="0 0 24 24"><path d="M4 14a8 8 0 1 1 16 0"/><path d="M12 14l4-4"/><circle cx="12" cy="14" r="1" fill="currentColor"/></svg>
+    <span id="qualityLabel">High</span>
+  </button>
+
   <div class="dock-divider"></div>
 
   <button class="dock-btn" id="btnCapture" title="Save Artwork as PNG">
@@ -1404,10 +1409,34 @@
     { name: 'Medium', dprCap: 1.5, dyeBase: 720, pressureIter: 14, particleCount: 1600, bloomPasses: 1 },
     { name: 'Low',    dprCap: 1.0, dyeBase: 512, pressureIter: 10, particleCount: 800,  bloomPasses: 0 }
   ];
-  const isCoarseSmall = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches && window.innerWidth < 820);
-  let qualityTierIndex = isCoarseSmall ? 1 : 0;
+  const QUALITY_MODES = ['high', 'medium', 'low', 'auto'];
+  const QUALITY_STORAGE_KEY = 'aetherium-quality-mode';
+  function loadQualityMode() {
+    try {
+      const saved = localStorage.getItem(QUALITY_STORAGE_KEY);
+      return QUALITY_MODES.includes(saved) ? saved : 'high';
+    } catch { return 'high'; }
+  }
+  let qualityMode = loadQualityMode();
+  const tierForMode = (mode) => mode === 'medium' ? 1 : mode === 'low' ? 2 : 0;
+  let qualityTierIndex = tierForMode(qualityMode);
   let activeParticleCount = QUALITY_TIERS[qualityTierIndex].particleCount;
   const quality = () => QUALITY_TIERS[qualityTierIndex];
+  const qualityModeLabel = () =>
+    qualityMode === 'auto' ? 'Auto · ' + quality().name : QUALITY_TIERS[qualityTierIndex].name;
+
+  function setQualityMode(mode, announce) {
+    if (!QUALITY_MODES.includes(mode)) mode = 'high';
+    qualityMode = mode;
+    try { localStorage.setItem(QUALITY_STORAGE_KEY, mode); } catch {}
+    if (mode !== 'auto') {
+      applyQualityTier(tierForMode(mode), false);
+    } else {
+      activeParticleCount = quality().particleCount;
+    }
+    updateQualityButton();
+    if (announce) showToast('Quality · ' + qualityModeLabel());
+  }
 
   let velocity, dye, divergence, curlFBO, pressure;
   let bloomA = null, bloomB = null;
@@ -1423,13 +1452,27 @@
       : { width: min, height: max };
   }
 
+  // Copy a double FBO's current frame into a fresh one (progClear with
+  // uValue = 1.0 is a pure texture copy), so changing resolution or tier
+  // never wipes the fluid — it just resamples it.
+  function copyDoubleFBO(oldFBO, newFBO) {
+    if (!oldFBO || !newFBO || oldFBO === newFBO) return;
+    gl.useProgram(progClear.program);
+    gl.uniform1i(progClear.u.uTexture, oldFBO.read.attach(0));
+    gl.uniform1f(progClear.u.uValue, 1.0);
+    blit(newFBO.write);
+    newFBO.swap();
+  }
+
   function initDyeFBOs() {
-    if (dye) dye.destroy();
-    if (bloomA) bloomA.destroy();
-    if (bloomB) bloomB.destroy();
+    const oldDye = dye;
     const dyeRes = getResolution(quality().dyeBase);
     dyeW = dyeRes.width; dyeH = dyeRes.height;
     dye = createDoubleFBO(dyeW, dyeH, texRGBA);
+    copyDoubleFBO(oldDye, dye);
+    if (oldDye) oldDye.destroy();
+    if (bloomA) bloomA.destroy();
+    if (bloomB) bloomB.destroy();
     const bw = Math.max(2, Math.floor(dyeW / 4));
     const bh = Math.max(2, Math.floor(dyeH / 4));
     bloomA = createFBO(bw, bh, texRGBA);
@@ -1437,7 +1480,7 @@
   }
 
   function initFBOs() {
-    if (velocity) velocity.destroy();
+    const oldVelocity = velocity;
     if (divergence) divergence.destroy();
     if (curlFBO) curlFBO.destroy();
     if (pressure) pressure.destroy();
@@ -1446,10 +1489,12 @@
     simW = simRes.width; simH = simRes.height;
 
     velocity   = createDoubleFBO(simW, simH, texRG);
+    copyDoubleFBO(oldVelocity, velocity);
+    if (oldVelocity) oldVelocity.destroy();
     divergence = createFBO(simW, simH, texR);
     curlFBO    = createFBO(simW, simH, texR);
     pressure   = createDoubleFBO(simW, simH, texR);
-    initDyeFBOs();
+    initDyeFBOs(); // preserves dye internally
   }
 
   function applyQualityTier(idx, announce) {
@@ -1460,6 +1505,7 @@
     activeParticleCount = quality().particleCount;
     if (quality().dyeBase !== prevDyeBase) initDyeFBOs();
     resize(); // apply the new DPR cap (no-op when the size is unchanged)
+    updateQualityButton();
     if (announce) showToast('Quality · ' + quality().name);
   }
 
@@ -1497,6 +1543,7 @@
   let fpsWindowFrames = 0, fpsWindowMs = 0, lastTierChange = 0;
   const governorReadyAt = performance.now() + 2500;
   function governQuality(rawDtMs, now) {
+    if (qualityMode !== 'auto') return;
     if (now < governorReadyAt) return;
     fpsWindowFrames++;
     fpsWindowMs += rawDtMs;
@@ -2007,6 +2054,21 @@
     soundIconOn.style.display  = next ? 'block' : 'none';
     showToast(next ? 'Generative Synth Active' : 'Audio Muted');
   });
+
+  const btnQuality = document.getElementById('btnQuality');
+  function updateQualityButton() {
+    if (!btnQuality) return;
+    const label = qualityModeLabel();
+    const lbl = document.getElementById('qualityLabel');
+    if (lbl) lbl.textContent = label;
+    btnQuality.title = 'Graphics Quality: ' + label + ' (click to change)';
+    btnQuality.setAttribute('aria-label', btnQuality.title);
+  }
+  btnQuality.addEventListener('click', () => {
+    const next = QUALITY_MODES[(QUALITY_MODES.indexOf(qualityMode) + 1) % QUALITY_MODES.length];
+    setQualityMode(next, true);
+  });
+  updateQualityButton();
 
   document.getElementById('btnNova').addEventListener('click', () => {
     triggerSupernova(0.5, 0.5, 1.25);
